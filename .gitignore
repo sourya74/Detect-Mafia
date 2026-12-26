@@ -1,0 +1,24 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Generated models (base model is downloaded by start.ps1; publish trained models on Hugging Face)
+models/
+edge/*.onnx
+
+# Personal data: images and annotations
+data/
+
+# Local outputs
+samples/
+*_detected.jpg
+*_edge.jpg
+edge/captures/
+edge/.venv/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

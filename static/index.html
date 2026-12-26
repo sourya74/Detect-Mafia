@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Detect-Mafia — Label · Train · Test</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --panel2: #1e222b; --line: #2a2f3a;
+    --text: #e6e8ec; --muted: #8b93a3; --accent: #4f8cff; --accent2: #2f6fe0;
+    --ok: #3fbf7f; --danger: #e5534b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 24px; padding: 0 20px; height: 52px;
+    border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  .tabs { display: flex; gap: 4px; }
+  .tab { background: none; border: 0; color: var(--muted); padding: 8px 14px; border-radius: 6px;
+    cursor: pointer; font: inherit; }
+  .tab.active { background: var(--panel2); color: var(--text); }
+  .spacer { flex: 1; }
+  .pill { font-size: 12px; color: var(--muted); }
+  button.btn { background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    padding: 7px 12px; border-radius: 6px; cursor: pointer; font: inherit; }
+  button.btn:hover { border-color: #3a4150; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: var(--accent2); }
+  button.btn:disabled { opacity: .5; cursor: not-allowed; }
+  button.icon { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 2px 6px; font-size: 15px; }
+  button.icon:hover { color: var(--danger); }
+  input[type=text], input[type=number], select {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    padding: 7px 10px; border-radius: 6px; font: inherit; width: 100%; }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  label.lbl { display: block; font-size: 12px; color: var(--muted); margin: 0 0 6px; }
+  .view { display: none; height: calc(100% - 52px); }
+  .view.active { display: flex; }
+
+  /* label view */
+  .sidebar { width: 220px; border-right: 1px solid var(--line); background: var(--panel);
+    display: flex; flex-direction: column; }
+  .sidebar .top { padding: 12px; border-bottom: 1px solid var(--line); }
+  .thumbs { overflow-y: auto; flex: 1; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .thumb { display: flex; gap: 8px; align-items: center; padding: 6px; border-radius: 6px; cursor: pointer;
+    border: 1px solid transparent; }
+  .thumb:hover { background: var(--panel2); }
+  .thumb.active { background: var(--panel2); border-color: var(--accent); }
+  .thumb img { width: 56px; height: 42px; object-fit: cover; border-radius: 4px; background: #000; }
+  .thumb .meta { font-size: 12px; min-width: 0; }
+  .thumb .meta .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 120px; }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 10px; margin-top: 2px; }
+  .badge.done { background: rgba(63,191,127,.15); color: var(--ok); }
+  .badge.todo { background: rgba(229,83,75,.15); color: var(--danger); }
+  .stage { flex: 1; display: flex; align-items: center; justify-content: center; position: relative;
+    overflow: hidden; background: #0b0c10; }
+  .stage canvas { cursor: crosshair; }
+  .empty { color: var(--muted); text-align: center; max-width: 380px; }
+  .empty b { color: var(--text); }
+  .drop-hint { position: absolute; inset: 12px; border: 2px dashed var(--accent); border-radius: 10px;
+    display: none; align-items: center; justify-content: center; color: var(--accent); font-size: 16px;
+    background: rgba(79,140,255,.06); pointer-events: none; }
+  .stage.drag .drop-hint { display: flex; }
+  .rpanel { width: 260px; border-left: 1px solid var(--line); background: var(--panel); padding: 14px;
+    display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+  .boxes { display: flex; flex-direction: column; gap: 4px; }
+  .boxrow { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px;
+    background: var(--panel2); cursor: pointer; border: 1px solid transparent; }
+  .boxrow.sel { border-color: var(--accent); }
+  .swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+  .boxrow .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-size: 12px; padding: 3px 9px; border-radius: 12px; background: var(--panel2);
+    border: 1px solid var(--line); cursor: pointer; }
+  .chip.on { border-color: var(--accent); color: #fff; background: rgba(79,140,255,.2); }
+  .help { font-size: 12px; color: var(--muted); }
+  .help kbd { background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px;
+    font-size: 11px; color: var(--text); }
+
+  /* train view */
+  .tt { flex: 1; overflow-y: auto; padding: 24px; display: grid; grid-template-columns: 360px 1fr; gap: 20px;
+    align-content: start; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  .card h2 { font-size: 14px; margin: 0 0 4px; }
+  .card .sub { color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+  .stat { background: var(--panel2); border-radius: 8px; padding: 10px; }
+  .stat .v { font-size: 20px; font-weight: 600; }
+  .stat .k { font-size: 11px; color: var(--muted); }
+  .bar { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; margin: 12px 0 6px; }
+  .bar > div { height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+  pre.log { background: #0b0c10; border: 1px solid var(--line); border-radius: 8px; padding: 10px;
+    font: 12px/1.5 ui-monospace, Consolas, monospace; height: 260px; overflow: auto; margin: 12px 0 0;
+    white-space: pre-wrap; color: #b9c0cc; }
+  .row { display: flex; gap: 10px; align-items: end; }
+  .test-stage { background: #0b0c10; border-radius: 8px; min-height: 360px; display: flex;
+    align-items: center; justify-content: center; margin-top: 14px; overflow: hidden; }
+  .test-stage canvas { max-width: 100%; }
+  .dets { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .warn { color: #e6b450; font-size: 12px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+
+  /* camera modal */
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: none; align-items: center;
+    justify-content: center; z-index: 10; }
+  .modal.open { display: flex; }
+  .cam { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px;
+    width: min(860px, 94vw); display: flex; flex-direction: column; gap: 12px; }
+  .cam-head { display: flex; align-items: center; gap: 10px; }
+  .cam-head h2 { font-size: 14px; margin: 0; flex: 1; }
+  .cam-head select { width: auto; max-width: 280px; }
+  .cam-view { position: relative; background: #000; border-radius: 8px; overflow: hidden;
+    aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center; }
+  .cam-view video { width: 100%; height: 100%; object-fit: contain; }
+  .cam-view .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none;
+    transition: opacity .25s; }
+  .cam-view .flash.on { opacity: .8; transition: none; }
+  .cam-view .msg { position: absolute; color: var(--muted); padding: 20px; text-align: center; }
+  .cam-foot { display: flex; align-items: center; gap: 12px; }
+  .shutter { width: 64px; height: 64px; border-radius: 50%; border: 4px solid #fff; background: var(--accent);
+    cursor: pointer; flex: none; }
+  .shutter:hover { background: var(--accent2); }
+  .shutter:disabled { opacity: .4; cursor: not-allowed; }
+  .shots { display: flex; gap: 6px; overflow-x: auto; flex: 1; min-height: 48px; align-items: center; }
+  .shots img { height: 48px; border-radius: 4px; border: 1px solid var(--line); }
+  .cam-view canvas.ov { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .live-ctrl { display: none; gap: 12px; align-items: center; flex: 1; }
+  .cam.live .live-ctrl { display: flex; }
+  .cam.live .shutter, .cam.live .shots { display: none; }
+  .live-ctrl .fps { font: 600 13px ui-monospace, Consolas, monospace; color: var(--ok); white-space: nowrap; }
+  .live-ctrl .dets { margin: 0; flex: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Detect-Mafia</h1>
+  <div class="tabs">
+    <button class="tab active" data-view="label">1 · Label</button>
+    <button class="tab" data-view="train">2 · Train &amp; Test</button>
+  </div>
+  <div class="spacer"></div>
+  <span class="pill" id="summary"></span>
+</header>
+
+<!-- ============ LABEL ============ -->
+<section class="view active" id="view-label">
+  <aside class="sidebar">
+    <div class="top">
+      <button class="btn primary" style="width:100%" id="uploadBtn">+ Add images</button>
+      <button class="btn" style="width:100%;margin-top:6px" id="camLabelBtn">📷 Capture from camera</button>
+      <input type="file" id="fileInput" accept="image/*" multiple hidden>
+    </div>
+    <div class="thumbs" id="thumbs"></div>
+  </aside>
+
+  <div class="stage" id="stage">
+    <canvas id="canvas"></canvas>
+    <div class="empty" id="empty">
+      <p><b>Add images</b> with the button, or drag &amp; drop them here.</p>
+      <p>Then draw a box around each object you want the model to recognise.</p>
+    </div>
+    <div class="drop-hint">Drop images here</div>
+  </div>
+
+  <aside class="rpanel">
+    <div>
+      <label class="lbl" for="labelInput">Label for new boxes</label>
+      <input type="text" id="labelInput" placeholder="e.g. my_bottle" list="labelList" autocomplete="off">
+      <datalist id="labelList"></datalist>
+      <div class="chips" id="chips" style="margin-top:8px"></div>
+    </div>
+    <div>
+      <label class="lbl">Boxes in this image</label>
+      <div class="boxes" id="boxes"></div>
+    </div>
+    <div class="help">
+      <p>Drag to draw a box. Click a box to select it.</p>
+      <p><kbd>Del</kbd> delete selected box · <kbd>←</kbd> <kbd>→</kbd> previous / next image</p>
+      <p>Keep boxes tight: edge to edge, no extra background.</p>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn" id="deleteImgBtn" disabled>Delete this image</button>
+  </aside>
+</section>
+
+<!-- ============ TRAIN & TEST ============ -->
+<section class="view" id="view-train">
+  <div class="tt">
+    <div class="card">
+      <h2>Train</h2>
+      <div class="sub">Fine-tunes the model on your labels only. Takes a few minutes on CPU.</div>
+      <div class="stats">
+        <div class="stat"><div class="v" id="stImgs">0</div><div class="k">labelled images</div></div>
+        <div class="stat"><div class="v" id="stBoxes">0</div><div class="k">boxes</div></div>
+        <div class="stat"><div class="v" id="stClasses">0</div><div class="k">labels</div></div>
+      </div>
+      <div id="trainWarn" class="warn"></div>
+      <div class="row" style="margin-top:10px">
+        <div style="flex:1">
+          <label class="lbl" for="epochs">Epochs</label>
+          <input type="number" id="epochs" value="20" min="1" max="300">
+        </div>
+        <button class="btn primary" id="trainBtn">Start training</button>
+        <button class="btn" id="stopBtn" style="display:none">Stop</button>
+      </div>
+      <label class="help" style="display:flex;gap:8px;align-items:center;margin-top:10px;cursor:pointer">
+        <input type="checkbox" id="fastMode" checked style="accent-color:var(--accent)">
+        <span><b style="color:var(--text)">Fast mode</b> — about 2× faster, slightly less accurate on small objects</span>
+      </label>
+      <div class="bar"><div id="bar"></div></div>
+      <div class="help" id="trainInfo">Not training.</div>
+      <pre class="log" id="log"></pre>
+    </div>
+
+    <div class="card">
+      <h2>Test</h2>
+      <div class="sub">Try an image the model has not seen during training.</div>
+      <div class="row">
+        <div style="width:170px">
+          <label class="lbl" for="modelSel">Model</label>
+          <select id="modelSel">
+            <option value="custom">My model (custom)</option>
+            <option value="base">Original (80 COCO classes)</option>
+          </select>
+        </div>
+        <div style="flex:1">
+          <label class="lbl" for="conf">Confidence: <span id="confVal">0.50</span></label>
+          <input type="range" id="conf" min="0.05" max="0.95" step="0.05" value="0.5">
+        </div>
+        <button class="btn primary" id="testBtn">Choose image</button>
+        <button class="btn" id="camTestBtn">📷 Camera</button>
+        <button class="btn" id="camLiveBtn">🎥 Live</button>
+        <input type="file" id="testInput" accept="image/*" hidden>
+      </div>
+      <div class="test-stage" id="testStage"><span class="help">Results appear here</span></div>
+      <div class="dets" id="dets"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CAMERA ============ -->
+<div class="modal" id="camModal">
+  <div class="cam">
+    <div class="cam-head">
+      <h2 id="camTitle">Camera</h2>
+      <select id="camSelect" title="Choose camera"></select>
+      <button class="btn" id="camClose">Close</button>
+    </div>
+    <div class="cam-view">
+      <video id="camVideo" autoplay playsinline muted></video>
+      <canvas class="ov" id="camOverlay"></canvas>
+      <div class="msg" id="camMsg">Starting camera… click "Allow" if the browser asks for permission.</div>
+      <div class="flash" id="camFlash"></div>
+    </div>
+    <div class="cam-foot">
+      <button class="shutter" id="camShoot" title="Click (Space)" disabled></button>
+      <div class="shots" id="camShots"><span class="help" id="camHint"></span></div>
+      <div class="live-ctrl">
+        <span class="fps" id="liveFps">— FPS</span>
+        <div class="dets" id="liveDets"></div>
+        <div style="width:170px">
+          <label class="lbl" for="liveConf">Confidence: <span id="liveConfVal">0.50</span></label>
+          <input type="range" id="liveConf" min="0.05" max="0.95" step="0.05" value="0.5">
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const PALETTE = ["#4f8cff","#3fbf7f","#e5534b","#e6b450","#b07cff","#2ec4c4","#ff7eb6","#9bd14b","#ff9a3c","#7aa2ff"];
+const colorFor = label => { let h = 0; for (const c of label) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PALETTE[h % PALETTE.length]; };
+
+let images = [], labels = [], cur = -1, sel = -1;
+let img = new Image(), scale = 1, offX = 0, offY = 0;
+let drawing = null;
+const canvas = $("#canvas"), ctx = canvas.getContext("2d");
+
+// ---------------- tabs
+document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
+  document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x === t));
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + t.dataset.view));
+  if (t.dataset.view === "label") resize(); else updateStats();
+});
+
+// ---------------- data
+async function refresh(keepName) {
+  const r = await (await fetch("/api/images")).json();
+  images = r.images; labels = r.labels;
+  const idx = keepName ? images.findIndex(i => i.name === keepName) : -1;
+  renderThumbs(); renderChips(); updateSummary();
+  select(idx >= 0 ? idx : (images.length ? Math.max(0, Math.min(cur, images.length - 1)) : -1));
+}
+
+function updateSummary() {
+  const done = images.filter(i => i.boxes.length).length;
+  $("#summary").textContent = images.length ? `${done}/${images.length} images labelled · ${labels.length} labels` : "";
+}
+
+function renderThumbs() {
+  const el = $("#thumbs"); el.innerHTML = "";
+  images.forEach((im, i) => {
+    const d = document.createElement("div");
+    d.className = "thumb" + (i === cur ? " active" : "");
+    const n = im.boxes.length;
+    d.innerHTML = `<img src="/images/${encodeURIComponent(im.name)}" loading="lazy">
+      <div class="meta"><div class="n"></div>
+      <span class="badge ${n ? "done" : "todo"}">${n ? n + " box" : "unlabelled"}</span></div>`;
+    d.querySelector(".n").textContent = im.name;
+    d.onclick = () => select(i);
+    el.appendChild(d);
+  });
+}
+
+function renderChips() {
+  const dl = $("#labelList"); dl.innerHTML = "";
+  const chips = $("#chips"); chips.innerHTML = "";
+  const curLabel = $("#labelInput").value.trim();
+  labels.forEach(l => {
+    const o = document.createElement("option"); o.value = l; dl.appendChild(o);
+    const c = document.createElement("span");
+    c.className = "chip" + (l === curLabel ? " on" : "");
+    c.textContent = l; c.style.borderLeft = `3px solid ${colorFor(l)}`;
+    c.onclick = () => { $("#labelInput").value = l; renderChips(); };
+    chips.appendChild(c);
+  });
+}
+$("#labelInput").addEventListener("input", renderChips);
+
+function renderBoxes() {
+  const el = $("#boxes"); el.innerHTML = "";
+  if (cur < 0) return;
+  const bs = images[cur].boxes;
+  if (!bs.length) { el.innerHTML = `<div class="help">No boxes yet.</div>`; }
+  bs.forEach((b, i) => {
+    const r = document.createElement("div");
+    r.className = "boxrow" + (i === sel ? " sel" : "");
+    r.innerHTML = `<span class="swatch" style="background:${colorFor(b.label)}"></span><span class="t"></span>
+      <button class="icon" title="Hatao">✕</button>`;
+    r.querySelector(".t").textContent = b.label;
+    r.onclick = () => { sel = i; renderBoxes(); draw(); };
+    r.querySelector("button").onclick = e => { e.stopPropagation(); removeBox(i); };
+    el.appendChild(r);
+  });
+}
+
+function select(i) {
+  cur = i; sel = -1;
+  $("#empty").style.display = i < 0 ? "" : "none";
+  canvas.style.display = i < 0 ? "none" : "";
+  $("#deleteImgBtn").disabled = i < 0;
+  document.querySelectorAll(".thumb").forEach((t, k) => t.classList.toggle("active", k === i));
+  renderBoxes();
+  if (i < 0) return;
+  img = new Image();
+  img.onload = resize;
+  img.src = "/images/" + encodeURIComponent(images[i].name);
+  document.querySelectorAll(".thumb")[i]?.scrollIntoView({ block: "nearest" });
+}
+
+async function save() {
+  const im = images[cur];
+  await fetch("/api/annotations/" + encodeURIComponent(im.name), {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ boxes: im.boxes }) });
+  labels = [...new Set(images.flatMap(i => i.boxes.map(b => b.label)))].sort();
+  renderThumbs(); renderChips(); updateSummary();
+}
+
+function removeBox(i) {
+  images[cur].boxes.splice(i, 1); sel = -1;
+  renderBoxes(); draw(); save();
+}
+
+// ---------------- canvas
+function resize() {
+  if (cur < 0 || !img.naturalWidth) return;
+  const st = $("#stage"), pad = 24;
+  const W = st.clientWidth - pad * 2, H = st.clientHeight - pad * 2;
+  scale = Math.min(W / img.naturalWidth, H / img.naturalHeight, 4);
+  canvas.width = Math.round(img.naturalWidth * scale);
+  canvas.height = Math.round(img.naturalHeight * scale);
+  draw();
+}
+window.addEventListener("resize", resize);
+
+function drawBox(x, y, w, h, color, text, thick) {
+  ctx.strokeStyle = color; ctx.lineWidth = thick ? 3 : 2;
+  ctx.fillStyle = color + "22"; ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h);
+  if (text) {
+    ctx.font = "12px system-ui, sans-serif";
+    const tw = ctx.measureText(text).width + 8;
+    const ty = y > 18 ? y - 18 : y;
+    ctx.fillStyle = color; ctx.fillRect(x - 1, ty, tw, 18);
+    ctx.fillStyle = "#000"; ctx.fillText(text, x + 3, ty + 13);
+  }
+}
+
+function draw() {
+  if (cur < 0) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  images[cur].boxes.forEach((b, i) =>
+    drawBox(b.x * scale, b.y * scale, b.w * scale, b.h * scale, colorFor(b.label), b.label, i === sel));
+  if (drawing) {
+    const { x0, y0, x1, y1 } = drawing;
+    ctx.setLineDash([6, 4]);
+    drawBox(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0), "#ffffff", "");
+    ctx.setLineDash([]);
+  }
+}
+
+const pos = e => { const r = canvas.getBoundingClientRect();
+  return [Math.max(0, Math.min(canvas.width, e.clientX - r.left)), Math.max(0, Math.min(canvas.height, e.clientY - r.top))]; };
+
+canvas.addEventListener("mousedown", e => {
+  if (e.button !== 0) return;
+  const [x, y] = pos(e);
+  drawing = { x0: x, y0: y, x1: x, y1: y };
+});
+window.addEventListener("mousemove", e => {
+  if (!drawing) return;
+  const [x, y] = pos(e); drawing.x1 = x; drawing.y1 = y; draw();
+});
+window.addEventListener("mouseup", e => {
+  if (!drawing) return;
+  const { x0, y0, x1, y1 } = drawing; drawing = null;
+  const w = Math.abs(x1 - x0), h = Math.abs(y1 - y0);
+  if (w < 6 || h < 6) { // a click: select box under cursor
+    const px = x0 / scale, py = y0 / scale;
+    const bs = images[cur].boxes;
+    sel = -1;
+    for (let i = bs.length - 1; i >= 0; i--) {
+      const b = bs[i];
+      if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) { sel = i; break; }
+    }
+    renderBoxes(); draw(); return;
+  }
+  let label = $("#labelInput").value.trim();
+  if (!label) {
+    label = (prompt("Label for this box?") || "").trim();
+    if (!label) { draw(); return; }
+    $("#labelInput").value = label;
+  }
+  images[cur].boxes.push({ label, x: Math.min(x0, x1) / scale, y: Math.min(y0, y1) / scale, w: w / scale, h: h / scale });
+  sel = images[cur].boxes.length - 1;
+  renderBoxes(); draw(); save();
+});
+
+document.addEventListener("keydown", e => {
+  if (camMode) return;
+  if (!$("#view-label").classList.contains("active") || e.target.tagName === "INPUT") return;
+  if ((e.key === "Delete" || e.key === "Backspace") && sel >= 0) { e.preventDefault(); removeBox(sel); }
+  if (e.key === "ArrowRight" && cur < images.length - 1) select(cur + 1);
+  if (e.key === "ArrowLeft" && cur > 0) select(cur - 1);
+});
+
+// ---------------- upload
+async function uploadFiles(files) {
+  files = [...files].filter(f => f.type.startsWith("image/"));
+  if (!files.length) return;
+  const fd = new FormData(); files.forEach(f => fd.append("files", f));
+  $("#uploadBtn").textContent = "Uploading…";
+  const r = await (await fetch("/api/upload", { method: "POST", body: fd })).json();
+  $("#uploadBtn").textContent = "+ Add images";
+  await refresh(r.saved[0]);
+}
+$("#uploadBtn").onclick = () => $("#fileInput").click();
+$("#fileInput").onchange = e => { uploadFiles(e.target.files); e.target.value = ""; };
+const stage = $("#stage");
+stage.addEventListener("dragover", e => { e.preventDefault(); stage.classList.add("drag"); });
+stage.addEventListener("dragleave", () => stage.classList.remove("drag"));
+stage.addEventListener("drop", e => { e.preventDefault(); stage.classList.remove("drag"); uploadFiles(e.dataTransfer.files); });
+
+$("#deleteImgBtn").onclick = async () => {
+  if (cur < 0 || !confirm("Delete this image and its boxes?")) return;
+  await fetch("/api/images/" + encodeURIComponent(images[cur].name), { method: "DELETE" });
+  await refresh();
+};
+
+// ---------------- train
+function updateStats() {
+  const li = images.filter(i => i.boxes.length);
+  const nb = li.reduce((s, i) => s + i.boxes.length, 0);
+  $("#stImgs").textContent = li.length; $("#stBoxes").textContent = nb; $("#stClasses").textContent = labels.length;
+  const w = [];
+  if (!li.length) w.push("Draw at least one box in the Label tab first.");
+  else if (li.length < 4) w.push("Label at least 4–6 images. More images give a better model.");
+  const per = {}; images.forEach(i => i.boxes.forEach(b => per[b.label] = (per[b.label] || 0) + 1));
+  const few = Object.entries(per).filter(([, n]) => n < 3).map(([l]) => l);
+  if (few.length) w.push(`Fewer than 3 boxes for: ${few.join(", ")}`);
+  $("#trainWarn").innerHTML = w.map(x => "⚠ " + x).join("<br>");
+}
+
+$("#stopBtn").onclick = async () => {
+  if (!confirm("Stop training? The model trained so far will be saved.")) return;
+  await fetch("/api/train/stop", { method: "POST" }); poll();
+};
+
+$("#trainBtn").onclick = async () => {
+  const r = await (await fetch("/api/train", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ epochs: +$("#epochs").value, fast: $("#fastMode").checked }) })).json();
+  if (!r.ok) alert(r.message);
+  poll();
+};
+
+let pollT = null;
+async function poll() {
+  clearTimeout(pollT);
+  const s = await (await fetch("/api/train/status")).json();
+  $("#trainBtn").disabled = s.running;
+  $("#stopBtn").style.display = s.running ? "" : "none";
+  $("#stopBtn").disabled = !!s.stop;
+  $("#stopBtn").textContent = s.stop ? "Stopping…" : "Stop";
+  $("#bar").style.width = s.steps ? (100 * s.step / s.steps) + "%" : (s.finished_at && !s.error ? "100%" : "0");
+  $("#trainInfo").textContent = s.running
+    ? `Training — epoch ${s.epoch}/${s.epochs}, step ${s.step}/${s.steps || "?"}${s.loss != null ? ", loss " + s.loss : ""}`
+    : s.error ? "Error: " + s.error
+    : s.finished_at ? "Training finished. Test it now →"
+    : s.custom_ready ? "A trained model is available. You can retrain at any time." : "Not training.";
+  const log = $("#log"), atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 5;
+  log.textContent = s.log.join("\n");
+  if (atBottom) log.scrollTop = log.scrollHeight;
+  if (s.running) pollT = setTimeout(poll, 1500);
+}
+
+// ---------------- test
+$("#conf").oninput = e => $("#confVal").textContent = (+e.target.value).toFixed(2);
+$("#testBtn").onclick = () => $("#testInput").click();
+let lastTest = null;
+$("#testInput").onchange = e => { if (e.target.files[0]) { lastTest = e.target.files[0]; runTest(); } e.target.value = ""; };
+$("#conf").onchange = () => lastTest && runTest();
+$("#modelSel").onchange = () => lastTest && runTest();
+
+async function runTest() {
+  const fd = new FormData();
+  fd.append("file", lastTest); fd.append("model", $("#modelSel").value); fd.append("conf", $("#conf").value);
+  $("#testStage").innerHTML = `<span class="help">Detecting…</span>`; $("#dets").innerHTML = "";
+  const res = await fetch("/api/detect", { method: "POST", body: fd });
+  const r = await res.json();
+  if (!res.ok) { $("#testStage").innerHTML = `<span class="warn"></span>`; $("#testStage .warn").textContent = r.error; return; }
+  const im = new Image();
+  im.onload = () => {
+    const c = document.createElement("canvas"), x = c.getContext("2d");
+    c.width = r.width; c.height = r.height;
+    x.drawImage(im, 0, 0, r.width, r.height);
+    const lw = Math.max(2, r.width / 300), fs = Math.max(12, r.width / 50);
+    r.detections.forEach(d => {
+      const [x1, y1, x2, y2] = d.box, col = colorFor(d.label);
+      x.strokeStyle = col; x.lineWidth = lw; x.strokeRect(x1, y1, x2 - x1, y2 - y1);
+      const t = `${d.label} ${d.score.toFixed(2)}`; x.font = `${fs}px system-ui, sans-serif`;
+      const tw = x.measureText(t).width + 8, ty = y1 > fs + 6 ? y1 - fs - 6 : y1;
+      x.fillStyle = col; x.fillRect(x1, ty, tw, fs + 6); x.fillStyle = "#000"; x.fillText(t, x1 + 4, ty + fs);
+    });
+    $("#testStage").innerHTML = ""; $("#testStage").appendChild(c);
+    URL.revokeObjectURL(im.src);
+  };
+  im.src = URL.createObjectURL(lastTest);
+  $("#dets").innerHTML = r.detections.length ? "" : `<span class="help">Nothing found. Try lowering the confidence.</span>`;
+  r.detections.forEach(d => {
+    const c = document.createElement("span"); c.className = "chip";
+    c.style.borderLeft = `3px solid ${colorFor(d.label)}`; c.textContent = `${d.label} · ${d.score.toFixed(2)}`;
+    $("#dets").appendChild(c);
+  });
+}
+
+// ---------------- camera
+let camMode = null, camStream = null, camCount = 0;
+const video = $("#camVideo");
+
+async function openCam(mode) {
+  camMode = mode; camCount = 0;
+  $(".cam").classList.toggle("live", mode === "live");
+  clearOverlay();
+  $("#camTitle").textContent = mode === "label"
+    ? "Capture photos — each one is added to your image list"
+    : mode === "live" ? `Live detection — ${$("#modelSel").selectedOptions[0].textContent}`
+    : "Capture a test photo";
+  $("#camShots").innerHTML = `<span class="help" id="camHint">${mode === "label"
+    ? "Vary the angle, distance and background. Press Space to capture."
+    : "Detection runs as soon as you capture. Press Space to capture."}</span>`;
+  $("#camModal").classList.add("open");
+  await startStream(localStorage.getItem("camId") || undefined);
+}
+
+async function startStream(deviceId) {
+  stopStream();
+  $("#camShoot").disabled = true;
+  $("#camMsg").style.display = "";
+  $("#camMsg").textContent = 'Starting camera… click "Allow" if the browser asks for permission.';
+  if (!navigator.mediaDevices?.getUserMedia) {
+    $("#camMsg").textContent = "This browser does not support camera access. Open http://127.0.0.1:5000 in Chrome or Edge.";
+    return;
+  }
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video: deviceId ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+                      : { width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false });
+  } catch (err) {
+    if (deviceId) { localStorage.removeItem("camId"); return startStream(); }
+    $("#camMsg").textContent = err.name === "NotAllowedError"
+      ? "Camera permission was denied. Click the camera icon in the address bar and allow access."
+      : err.name === "NotFoundError" ? "No camera found." : "Could not open camera: " + err.message;
+    return;
+  }
+  video.srcObject = camStream;
+  await video.play().catch(() => {});
+  $("#camMsg").style.display = "none";
+  $("#camShoot").disabled = false;
+  // camera list (labels are only available after permission is granted)
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+  const curId = camStream.getVideoTracks()[0].getSettings().deviceId;
+  $("#camSelect").innerHTML = "";
+  cams.forEach((c, i) => {
+    const o = document.createElement("option");
+    o.value = c.deviceId; o.textContent = c.label || `Camera ${i + 1}`; o.selected = c.deviceId === curId;
+    $("#camSelect").appendChild(o);
+  });
+  $("#camSelect").style.display = cams.length > 1 ? "" : "none";
+  if (camMode === "live") liveLoop();
+}
+
+// ---------------- live detection
+const overlay = $("#camOverlay"), octx = overlay.getContext("2d");
+let liveRunning = false;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function clearOverlay() { octx.clearRect(0, 0, overlay.width, overlay.height); }
+
+function drawOverlay(dets, fw, fh) {
+  // align the overlay with the visible video area (object-fit: contain)
+  const W = overlay.clientWidth, H = overlay.clientHeight, dpr = window.devicePixelRatio || 1;
+  overlay.width = W * dpr; overlay.height = H * dpr;
+  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const s = Math.min(W / fw, H / fh), ox = (W - fw * s) / 2, oy = (H - fh * s) / 2;
+  octx.clearRect(0, 0, W, H);
+  octx.font = "600 14px system-ui, sans-serif";
+  dets.forEach(d => {
+    const [x1, y1, x2, y2] = d.box, col = colorFor(d.label);
+    const x = ox + x1 * s, y = oy + y1 * s, w = (x2 - x1) * s, h = (y2 - y1) * s;
+    octx.strokeStyle = col; octx.lineWidth = 3; octx.strokeRect(x, y, w, h);
+    const t = `${d.label} ${(d.score * 100).toFixed(0)}%`, tw = octx.measureText(t).width + 10;
+    const ty = y > 22 ? y - 22 : y;
+    octx.fillStyle = col; octx.fillRect(x - 1.5, ty, tw, 22);
+    octx.fillStyle = "#000"; octx.fillText(t, x + 4, ty + 16);
+  });
+}
+
+async function liveLoop() {
+  if (liveRunning) return;
+  liveRunning = true;
+  const grab = document.createElement("canvas"), gctx = grab.getContext("2d");
+  let avg = null;
+  try {
+    while (camMode === "live" && camStream) {
+      if (!video.videoWidth) { await sleep(100); continue; }
+      const sc = Math.min(1, 640 / video.videoWidth);       // smaller frames = faster
+      grab.width = Math.round(video.videoWidth * sc); grab.height = Math.round(video.videoHeight * sc);
+      gctx.drawImage(video, 0, 0, grab.width, grab.height);
+      const blob = await new Promise(r => grab.toBlob(r, "image/jpeg", 0.85));
+      const fd = new FormData();
+      fd.append("file", blob, "frame.jpg"); fd.append("model", $("#modelSel").value);
+      fd.append("conf", $("#liveConf").value);
+      const t0 = performance.now();
+      const res = await fetch("/api/detect", { method: "POST", body: fd });
+      const r = await res.json();
+      if (camMode !== "live") break;
+      if (!res.ok) {
+        $("#camMsg").style.display = ""; $("#camMsg").textContent = r.error || "Detection failed";
+        break;
+      }
+      drawOverlay(r.detections, r.width, r.height);
+      const dt = (performance.now() - t0) / 1000;
+      avg = avg == null ? dt : avg * 0.7 + dt * 0.3;
+      $("#liveFps").textContent = `${(1 / avg).toFixed(1)} FPS`;
+      const counts = {};
+      r.detections.forEach(d => counts[d.label] = (counts[d.label] || 0) + 1);
+      $("#liveDets").innerHTML = Object.keys(counts).length ? "" : `<span class="help">Nothing detected</span>`;
+      Object.entries(counts).forEach(([l, n]) => {
+        const c = document.createElement("span"); c.className = "chip";
+        c.style.borderLeft = `3px solid ${colorFor(l)}`; c.textContent = n > 1 ? `${l} × ${n}` : l;
+        $("#liveDets").appendChild(c);
+      });
+    }
+  } catch (err) {
+    if (camMode === "live") { $("#camMsg").style.display = ""; $("#camMsg").textContent = "Lost connection to the server: " + err.message; }
+  } finally {
+    liveRunning = false;
+  }
+}
+
+$("#liveConf").oninput = e => $("#liveConfVal").textContent = (+e.target.value).toFixed(2);
+
+function stopStream() {
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  camStream = null; video.srcObject = null;
+}
+
+function closeCam() {
+  camMode = null;
+  stopStream();
+  clearOverlay();
+  $("#camModal").classList.remove("open");
+}
+
+async function shoot() {
+  if (camMode === "live") return;
+  if (!camStream || !video.videoWidth || $("#camShoot").disabled) return;
+  const c = document.createElement("canvas");
+  c.width = video.videoWidth; c.height = video.videoHeight;
+  c.getContext("2d").drawImage(video, 0, 0);
+  const fl = $("#camFlash"); fl.classList.add("on"); requestAnimationFrame(() => setTimeout(() => fl.classList.remove("on"), 30));
+  const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.92));
+  const file = new File([blob], `cam_${new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 14)}.jpg`, { type: "image/jpeg" });
+
+  if (camMode === "label") {
+    $("#camHint")?.remove();
+    const t = document.createElement("img"); t.src = URL.createObjectURL(blob); $("#camShots").appendChild(t);
+    t.scrollIntoView({ inline: "end" });
+    camCount++;
+    $("#camTitle").textContent = `${camCount} captured — click "Close" to start labelling`;
+    await uploadFiles([file]);
+  } else {
+    closeCam();
+    lastTest = file; runTest();
+  }
+}
+
+$("#camLabelBtn").onclick = () => openCam("label");
+$("#camTestBtn").onclick = () => openCam("test");
+$("#camLiveBtn").onclick = () => openCam("live");
+$("#camShoot").onclick = shoot;
+$("#camClose").onclick = closeCam;
+$("#camModal").addEventListener("click", e => { if (e.target.id === "camModal") closeCam(); });
+$("#camSelect").onchange = e => { localStorage.setItem("camId", e.target.value); startStream(e.target.value); };
+document.addEventListener("keydown", e => {
+  if (!camMode) return;
+  if (e.code === "Space") { e.preventDefault(); shoot(); }
+  if (e.key === "Escape") closeCam();
+});
+
+refresh().then(() => { updateStats(); poll(); });
+</script>
+</body>
+</html>
